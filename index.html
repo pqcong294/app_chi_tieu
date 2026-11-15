@@ -93,6 +93,15 @@
         .pie-other-toggle { padding: 0; border: 0; background: none; color: #000; text-align: left; font: inherit; cursor: pointer; text-decoration: underline; }
         .pie-other-details { margin: 6px 0 2px 20px; padding-left: 18px; }
         #pieLegend .pie-other-details li { display: list-item; padding: 2px 0; }
+        #pieLegend li.pie-selectable { cursor: pointer; }
+        #pieLegend li.pie-selectable:hover { background: #f0f6ff; }
+        .pie-history { width: 100%; margin-top: 16px; padding-top: 12px; border-top: 1px solid #ccc; }
+        .pie-history h4 { margin-bottom: 8px; }
+        .pie-history table { width: 100%; border-collapse: collapse; background: #fff; }
+        .pie-history th, .pie-history td { padding: 5px 8px; border: 1px solid #ddd; text-align: left; }
+        .pie-history th { font-weight: normal; background: #f5f5f5; }
+        .pie-history td.amount { text-align: right; white-space: nowrap; }
+        .pie-history .empty-history { color: #888; }
 
         .status { padding: 6px 15px; color: #b00020; display: none; }
 
@@ -161,6 +170,13 @@
             <div class="pie-canvas"><canvas id="pieChart"></canvas></div>
             <ul id="pieLegend"></ul>
             <div class="empty" id="pieEmpty">Chưa có dữ liệu</div>
+        </div>
+        <div class="pie-history" id="pieHistory" hidden>
+            <h4 id="pieHistoryTitle"></h4>
+            <table>
+                <thead><tr><th>Ngày</th><th>Số tiền (VNĐ)</th><th>Ghi chú</th></tr></thead>
+                <tbody id="pieHistoryBody"></tbody>
+            </table>
         </div>
     </section>
 </div>
@@ -335,8 +351,9 @@
 
     function renderTable(i) {
         const isIncome = i === 1;
+        const currentMonth = todayStr().slice(0, 7);
         const body = $('body' + i);
-        const rows = transactions.filter(t => t.IsIncome === isIncome)
+        const rows = transactions.filter(t => t.IsIncome === isIncome && t.Date.slice(0, 7) === currentMonth)
             .sort((a, b) => (a.Date < b.Date ? 1 : a.Date > b.Date ? -1 : b.Id - a.Id));
         body.innerHTML = '';
 
@@ -633,18 +650,21 @@
         $('pieEmpty').style.display = total > 0 ? 'none' : 'flex';
         const legend = $('pieLegend');
         legend.innerHTML = '';
+        $('pieHistory').hidden = true;
         if (pieChart) { pieChart.destroy(); pieChart = null; }
         if (!(total > 0)) return;
 
         groups.forEach((g, idx) => {
             const li = document.createElement('li');
+            li.className = 'pie-selectable';
+            li.addEventListener('click', () => renderPieHistory(g, y, m, isIncome));
             const sw = document.createElement('span');
             sw.className = 'sw';
             sw.style.background = PIE_COLORS[idx % PIE_COLORS.length];
             const tx = document.createElement('span');
             tx.textContent = g[0] + ': ' + (Math.round(g[1] / total * 1000) / 10) + '% (' + fmt(g[1]) + ' đ)';
             if (g[2]) {
-                li.className = 'pie-other-item';
+                li.className = 'pie-selectable pie-other-item';
                 const head = document.createElement('div');
                 head.className = 'pie-other-head';
                 const toggle = document.createElement('button');
@@ -661,7 +681,9 @@
                     detail.textContent = other[0] + ': ' + pct + '% (' + fmt(other[1]) + ' đ)';
                     details.appendChild(detail);
                 });
-                toggle.addEventListener('click', () => {
+                toggle.addEventListener('click', e => {
+                    e.stopPropagation();
+                    renderPieHistory(g, y, m, isIncome);
                     details.hidden = !details.hidden;
                     const expanded = !details.hidden;
                     toggle.setAttribute('aria-expanded', String(expanded));
@@ -688,6 +710,12 @@
             },
             options: {
                 maintainAspectRatio: false,
+                onClick: (event, elements) => {
+                    if (elements.length) {
+                        const idx = elements[0].index;
+                        renderPieHistory(groups[idx], y, m, isIncome);
+                    }
+                },
                 plugins: {
                     legend: { display: false },
                     tooltip: { callbacks: { label: c => c.label + ': ' + fmt(c.parsed) + ' đ' } }
@@ -695,6 +723,30 @@
             },
             plugins: [pieLabelPlugin]
         });
+    }
+
+    function renderPieHistory(group, y, m, isIncome) {
+        const categoryNames = group[2] ? group[2].map(other => other[0]) : [group[0]];
+        const rows = transactions
+            .filter(t => t.IsIncome === isIncome && ym(t.Date).y === y && ym(t.Date).m === m && categoryNames.includes(t.CategoryName))
+            .sort((a, b) => (a.Date < b.Date ? 1 : a.Date > b.Date ? -1 : b.Id - a.Id));
+        const history = $('pieHistory');
+        $('pieHistoryTitle').textContent = 'LỊCH SỬ: ' + group[0] + ' (' + (isIncome ? 'Thu nhập' : 'Chi tiêu') + ')';
+        const body = $('pieHistoryBody');
+        body.innerHTML = '';
+        rows.forEach(t => {
+            const tr = document.createElement('tr');
+            const note = t.Note || '—';
+            tr.innerHTML = '<td>' + showDate(t.Date) + '</td><td class="amount">' + fmt(t.Amount) + ' đ</td><td></td>';
+            tr.lastElementChild.textContent = note;
+            body.appendChild(tr);
+        });
+        if (!rows.length) {
+            const tr = document.createElement('tr');
+            tr.innerHTML = '<td colspan="3" class="empty-history">Chưa có lịch sử ghi chú.</td>';
+            body.appendChild(tr);
+        }
+        history.hidden = false;
     }
 
     // ================= CHUYỂN TAB =================
